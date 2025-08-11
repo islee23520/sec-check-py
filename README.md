@@ -1,4 +1,107 @@
-# 🔍 웹 보안 취약점 점검 도구 (Web Security Vulnerability Scanner)
+# 🔍 Web Security Vulnerability Scanner
+
+[한국어 버전은 아래를 참조하세요](#-웹-보안-취약점-점검-도구)
+
+This tool is a Python script that automatically scans web applications for common security vulnerabilities.
+
+## 📋 Features
+
+- **File Exposure Vulnerability Check**: Detects exposure of sensitive configuration files
+- **Admin Panel Detection**: Discovers hidden admin pages or panels
+- **API Endpoint Check**: Identifies exposed API documentation or endpoints
+- **Backup File Detection**: Finds exposed backup or temporary files
+- **Development Tool Check**: Detects exposed debug pages or development tools
+- **Path Traversal Vulnerability**: Checks for directory traversal vulnerabilities
+
+## 🚀 Usage
+
+```bash
+cd Sec-Check
+python sec-test.py
+```
+
+After running, enter the target URL and the vulnerability scan will start automatically.
+
+## 📁 Scan Targets
+
+### Configuration Files
+- `.env`, `web.config`, `robots.txt`, `sitemap.xml`
+- `.NET` related configuration files (`appsettings.json`, `web.config`, etc.)
+- Database configuration files
+
+### Admin Pages
+- `admin/`, `administrator/`, `manage/`, `panel/`, etc.
+
+### API Endpoints
+- `api/`, `swagger/`, `docs/`, `graphql`, etc.
+
+### Backup and Log Files
+- `backup/`, `logs/`, `*.log`, etc.
+
+### Development Tools
+- `phpinfo.php`, `debug.php`, `console/`, etc.
+
+## ⚠️ Important Notice
+
+- **Legal Responsibility**: This tool should only be used on **websites you own or have explicit permission to test**.
+- **Server Load**: Scanning may cause server load, so use with caution in production environments.
+- **False Positives**: Not all discovered paths may be actual vulnerabilities.
+
+## 🔧 Requirements
+
+- Python 3.6+
+- `requests` library
+
+## 📦 Installation
+
+```bash
+pip install requests
+```
+
+## 📊 Output Example
+
+```
+🔍 Web Security Vulnerability Scanner
+==================================================
+Enter target URL (e.g., https://example.com/): https://example.com/
+Is the target URL 'https://example.com/' correct? (y/n): y
+
+🔍 Starting web security vulnerability scan...
+Target URL: https://example.com/
+Number of paths to scan: 300
+--------------------------------------------------
+[1/300] Scanning: .git/config
+[Safe] https://example.com/.git/config - Response code: 404
+[2/300] Scanning: .env
+[Vulnerability Found] https://example.com/.env
+   Response code: 200
+   Content preview: DATABASE_URL=mysql://user:pass@localhost/db...
+   Response size: 156 bytes
+...
+```
+
+## 🛡️ Security Recommendations
+
+If vulnerabilities are found:
+
+1. **Immediate Access Blocking**: Block access to the discovered files or directories
+2. **Remove Sensitive Information**: Immediately change any exposed sensitive information
+3. **Strengthen Security Settings**: Block access to sensitive files through web server configuration
+4. **Regular Scanning**: Perform periodic security scans
+
+## 📝 License
+
+This tool should only be used for educational and security research purposes.
+
+## 🤝 Contributing
+
+Bug reports and improvement suggestions are always welcome!
+
+---
+
+# 🔍 웹 보안 취약점 점검 도구
+
+[English version above](#-web-security-vulnerability-scanner)
 
 이 도구는 웹 애플리케이션의 일반적인 보안 취약점을 자동으로 점검하는 Python 스크립트입니다.
 

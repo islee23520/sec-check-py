@@ -1,381 +1,250 @@
 import requests
 import time
+import csv
+import os
+
+def load_vulnerability_paths(csv_file="vulnerability_paths.csv"):
+    """Load vulnerability paths from CSV file."""
+    paths = []
+    categories = {}
+    
+    if not os.path.exists(csv_file):
+        print(f"❌ CSV file '{csv_file}' not found. Using default paths.")
+        return get_default_paths()
+    
+    try:
+        with open(csv_file, 'r', encoding='utf-8') as file:
+            csv_reader = csv.reader(file)
+            
+            for row in csv_reader:
+                # Skip comments and empty lines
+                if not row or row[0].startswith('#'):
+                    continue
+                
+                # Expected format: category,path,description,risk_level,enabled
+                if len(row) >= 5:
+                    category, path, description, risk_level, enabled = row[:5]
+                    
+                    # Only include enabled paths
+                    if enabled.strip() == '1':
+                        paths.append({
+                            'category': category.strip(),
+                            'path': path.strip(),
+                            'description': description.strip(),
+                            'risk_level': risk_level.strip()
+                        })
+                        
+                        # Group by category
+                        if category not in categories:
+                            categories[category] = []
+                        categories[category].append(path.strip())
+        
+        print(f"✅ Loaded {len(paths)} vulnerability paths from '{csv_file}'")
+        print(f"📁 Categories: {len(categories)}")
+        
+        return paths, categories
+        
+    except Exception as e:
+        print(f"❌ Error loading CSV file: {e}")
+        print("Using default paths instead.")
+        return get_default_paths()
+
+def get_default_paths():
+    """Fallback default paths if CSV file is not available."""
+    default_paths = [
+        ".git/config", ".env", "web.config", "robots.txt", "sitemap.xml",
+        ".htaccess", "wp-config.php", "config.php", "admin/", "api/",
+        "phpinfo.php", "debug.php", "logs/", "backup/", "temp/"
+    ]
+    
+    paths = []
+    for path in default_paths:
+        paths.append({
+            'category': 'default',
+            'path': path,
+            'description': f'Default path: {path}',
+            'risk_level': 'MEDIUM'
+        })
+    
+    categories = {'default': default_paths}
+    return paths, categories
 
 def get_target_url():
-    """사용자로부터 대상 URL을 입력받습니다."""
-    print("🔍 웹 보안 취약점 점검 도구")
+    """Gets the target URL from user input."""
+    print("🔍 Web Security Vulnerability Scanner")
     print("=" * 50)
     
     while True:
-        url = input("대상 URL을 입력하세요 (예: https://example.com/): ").strip()
+        url = input("Enter target URL (e.g., https://example.com/): ").strip()
         
         if not url:
-            print("❌ URL을 입력해주세요.")
+            print("❌ Please enter a URL.")
             continue
             
-        # URL 형식 검증
+        # URL format validation
         if not url.startswith(('http://', 'https://')):
-            print("❌ URL은 http:// 또는 https://로 시작해야 합니다.")
+            print("❌ URL must start with http:// or https://")
             continue
             
-        # URL 끝에 슬래시가 없으면 추가
+        # Add slash at the end if not present
         if not url.endswith('/'):
             url += '/'
             
-        # 확인
-        confirm = input(f"대상 URL이 '{url}' 맞나요? (y/n): ").strip().lower()
+        # Confirmation
+        confirm = input(f"Is the target URL '{url}' correct? (y/n): ").strip().lower()
         if confirm in ['y', 'yes', 'ㅇ', '예']:
             return url
         else:
-            print("다시 입력해주세요.")
+            print("Please enter again.")
 
-# 점검할 취약점 경로 목록 (다양한 보안 취약점들)
-vulnerable_paths = [
-    # 파일 노출 취약점
-    ".git/config",
-    ".git/HEAD",
-    ".env",
-    "web.config",
-    "robots.txt",
-    "sitemap.xml",
-    ".htaccess",
-    "wp-config.php",
-    "config.php",
-    "database.yml",
-    "application.properties",
-    "application.yml",
-    "application.json",
-    "settings.py",
-    "config.py",
+def check_vulnerability(base_url, path_info):
+    """Check a single vulnerability path."""
+    path = path_info['path']
+    category = path_info['category']
+    description = path_info['description']
+    risk_level = path_info['risk_level']
     
-    # .NET 관련 설정 파일들
-    "appsettings.json",
-    "appsettings.Development.json",
-    "appsettings.Production.json",
-    "appsettings.Staging.json",
-    "appsettings.AWS.json",
-    "appsettings.Docker.json",
-    "appsettings.Docker-Dev.json",
-    "appsettings.Naver.json",
-    "appsettings.Azure.json",
-    "appsettings.Local.json",
-    "appsettings.Test.json",
-    "appsettings.Release.json",
-    "appsettings.Debug.json",
-    "web.config",
-    "web.config.bak",
-    "web.config.backup",
-    "machine.config",
-    "global.asax",
-    "global.asax.cs",
-    "packages.config",
-    "nuget.config",
-    ".csproj",
-    ".sln",
-    "project.json",
-    "project.lock.json",
-    "launchSettings.json",
-    "Properties/",
-    "Properties/launchSettings.json",
-    "Properties/AssemblyInfo.cs",
-    "Properties/Resources.resx",
-    "Properties/Settings.settings",
-    
-    # 백업 파일들
-    "backup.zip",
-    "backup.tar.gz",
-    "backup.sql",
-    "db_backup.sql",
-    "site_backup.zip",
-    "backup/",
-    "backups/",
-    
-    # 로그 파일들
-    "logs/",
-    "log/",
-    "error.log",
-    "access.log",
-    "debug.log",
-    "app.log",
-    "*.log",
-    "Logs/",
-    "Log/",
-    
-    # 임시 파일들
-    "temp/",
-    "tmp/",
-    "cache/",
-    ".cache/",
-    "Temp/",
-    "Tmp/",
-    "Cache/",
-    
-    # 관리자 페이지들
-    "admin/",
-    "administrator/",
-    "manage/",
-    "management/",
-    "panel/",
-    "cpanel/",
-    "wp-admin/",
-    "admin.php",
-    "login.php",
-    "admin.html",
-    "admin.aspx",
-    "Admin/",
-    "Administrator/",
-    "Manage/",
-    "Management/",
-    "Panel/",
-    
-    # API 엔드포인트들
-    "api/",
-    "api/v1/",
-    "api/v2/",
-    "rest/",
-    "graphql",
-    "swagger/",
-    "swagger-ui/",
-    "api-docs/",
-    "docs/",
-    "Api/",
-    "API/",
-    "Rest/",
-    "REST/",
-    "GraphQL",
-    "Swagger/",
-    "Docs/",
-    
-    # 개발 도구들
-    "phpinfo.php",
-    "info.php",
-    "test.php",
-    "debug.php",
-    "console/",
-    "debugger/",
-    "Console/",
-    "Debugger/",
-    "Test/",
-    "test/",
-    "Debug/",
-    "debug/",
-    
-    # 경로 탐색 테스트 (실제 파일 접근 시도 아님)
-    "../etc/passwd",
-    "../../etc/passwd",
-    "../../../etc/passwd",
-    "..\\..\\..\\windows\\system32\\drivers\\etc\\hosts",
-    "....//....//....//etc/passwd",
-    "..%2F..%2F..%2Fetc%2Fpasswd",
-    "..%5C..%5C..%5Cwindows%5Csystem32%5Cdrivers%5Cetc%5Chosts",
-    
-    # 일반적인 취약한 파일들
-    "config.json",
-    "config.xml",
-    "settings.json",
-    "database.json",
-    "secrets.json",
-    "credentials.json",
-    "password.txt",
-    "passwords.txt",
-    "users.txt",
-    "admin.txt",
-    "Config.json",
-    "Settings.json",
-    "Database.json",
-    "Secrets.json",
-    "Credentials.json",
-    
-    # 웹 서버 정보
-    "server-status",
-    "server-info",
-    "status",
-    "info",
-    "Server-Status",
-    "Server-Info",
-    "Status",
-    "Info",
-    
-    # 기타 민감한 파일들
-    ".DS_Store",
-    "Thumbs.db",
-    "desktop.ini",
-    ".svn/",
-    ".hg/",
-    ".bzr/",
-    "CVS/",
-    "RCS/",
-    "SCCS/",
-    
-    # 클라우드 설정 파일들
-    ".aws/",
-    "aws.json",
-    "gcp.json",
-    "azure.json",
-    "cloud.json",
-    "Aws.json",
-    "Gcp.json",
-    "Azure.json",
-    "Cloud.json",
-    
-    # 도커 관련
-    "Dockerfile",
-    "docker-compose.yml",
-    "docker-compose.yaml",
-    ".dockerignore",
-    "Dockerfile.dev",
-    "Dockerfile.prod",
-    "docker-compose.dev.yml",
-    "docker-compose.prod.yml",
-    
-    # CI/CD 관련
-    ".github/",
-    ".gitlab-ci.yml",
-    "Jenkinsfile",
-    "travis.yml",
-    "circle.yml",
-    ".github/workflows/",
-    ".gitlab/",
-    "azure-pipelines.yml",
-    "appveyor.yml",
-    
-    # 패키지 매니저 파일들
-    "package.json",
-    "composer.json",
-    "requirements.txt",
-    "Pipfile",
-    "poetry.lock",
-    "yarn.lock",
-    "package-lock.json",
-    "composer.lock",
-    "Package.json",
-    "Composer.json",
-    "Requirements.txt",
-    
-    # 추가 보안 취약점들
-    "health",
-    "health/",
-    "healthcheck",
-    "healthcheck/",
-    "ping",
-    "ping/",
-    "status/",
-    "metrics",
-    "metrics/",
-    "monitoring",
-    "monitoring/",
-    "Health",
-    "HealthCheck",
-    "Ping",
-    "Status",
-    "Metrics",
-    "Monitoring",
-    
-    # 데이터베이스 관련
-    "db/",
-    "database/",
-    "sql/",
-    "mysql/",
-    "postgres/",
-    "mongo/",
-    "redis/",
-    "Db/",
-    "Database/",
-    "Sql/",
-    "MySql/",
-    "Postgres/",
-    "Mongo/",
-    "Redis/",
-    
-    # 파일 업로드 관련
-    "upload/",
-    "uploads/",
-    "files/",
-    "images/",
-    "media/",
-    "assets/",
-    "Upload/",
-    "Uploads/",
-    "Files/",
-    "Images/",
-    "Media/",
-    "Assets/",
-    
-    # 세션/쿠키 관련
-    "session/",
-    "sessions/",
-    "cookie/",
-    "cookies/",
-    "auth/",
-    "authentication/",
-    "Session/",
-    "Sessions/",
-    "Cookie/",
-    "Cookies/",
-    "Auth/",
-    "Authentication/"
-]
-
-def check_vulnerability(base_url, path):
     try:
         full_url = base_url + path
         response = requests.get(full_url, timeout=10)
         
         if response.status_code == 200:
-            content_preview = response.text[:200] if response.text else "빈 응답"
-            print(f"[취약점 발견] {full_url}")
-            print(f"   응답 코드: {response.status_code}")
-            print(f"   내용 미리보기: {content_preview}...")
-            print(f"   응답 크기: {len(response.content)} bytes")
+            content_preview = response.text[:200] if response.text else "Empty response"
+            print(f"[Vulnerability Found] {full_url}")
+            print(f"   Category: {category}")
+            print(f"   Risk Level: {risk_level}")
+            print(f"   Description: {description}")
+            print(f"   Response code: {response.status_code}")
+            print(f"   Content preview: {content_preview}...")
+            print(f"   Response size: {len(response.content)} bytes")
             return True
         elif response.status_code == 403:
-            print(f"[접근 거부] {full_url} - 응답 코드: {response.status_code}")
+            print(f"[Access Denied] {full_url} - Response code: {response.status_code}")
             return False
         elif response.status_code == 404:
-            print(f"[안전] {full_url} - 응답 코드: {response.status_code}")
+            print(f"[Safe] {full_url} - Response code: {response.status_code}")
             return False
         else:
-            print(f"[주의] {full_url} - 응답 코드: {response.status_code}")
+            print(f"[Warning] {full_url} - Response code: {response.status_code}")
             return False
             
     except requests.exceptions.Timeout:
-        print(f"[타임아웃] {full_url} - 요청 시간 초과")
+        print(f"[Timeout] {full_url} - Request timeout")
         return False
     except requests.exceptions.RequestException as e:
-        print(f"[오류] {full_url} - 연결 실패: {e}")
+        print(f"[Error] {full_url} - Connection failed: {e}")
         return False
 
+def show_scan_options(categories):
+    """Show available scan options and let user choose."""
+    print("\n📋 Available scan categories:")
+    print("-" * 50)
+    
+    category_list = list(categories.keys())
+    for i, category in enumerate(category_list, 1):
+        path_count = len(categories[category])
+        print(f"{i:2d}. {category} ({path_count} paths)")
+    
+    print(f"{len(category_list) + 1:2d}. All categories")
+    print(f"{len(category_list) + 2:2d}. Custom selection")
+    
+    while True:
+        try:
+            choice = input(f"\nSelect scan option (1-{len(category_list) + 2}): ").strip()
+            choice_num = int(choice)
+            
+            if choice_num == len(category_list) + 1:
+                return "all"
+            elif choice_num == len(category_list) + 2:
+                return "custom"
+            elif 1 <= choice_num <= len(category_list):
+                return category_list[choice_num - 1]
+            else:
+                print("❌ Invalid choice. Please try again.")
+        except ValueError:
+            print("❌ Please enter a valid number.")
+
+def get_custom_categories(categories):
+    """Get custom category selection from user."""
+    print("\n📋 Select categories to scan (comma-separated numbers):")
+    print("-" * 50)
+    
+    category_list = list(categories.keys())
+    for i, category in enumerate(category_list, 1):
+        path_count = len(categories[category])
+        print(f"{i:2d}. {category} ({path_count} paths)")
+    
+    while True:
+        try:
+            selection = input("Enter category numbers (e.g., 1,3,5): ").strip()
+            selected_indices = [int(x.strip()) - 1 for x in selection.split(',')]
+            
+            selected_categories = []
+            for idx in selected_indices:
+                if 0 <= idx < len(category_list):
+                    selected_categories.append(category_list[idx])
+                else:
+                    print(f"❌ Invalid category number: {idx + 1}")
+                    continue
+            
+            if selected_categories:
+                return selected_categories
+            else:
+                print("❌ No valid categories selected.")
+        except ValueError:
+            print("❌ Please enter valid numbers separated by commas.")
+
 def main():
-    # 대상 URL 입력받기
+    # Load vulnerability paths from CSV
+    vulnerability_paths, categories = load_vulnerability_paths()
+    
+    if not vulnerability_paths:
+        print("❌ No vulnerability paths loaded. Exiting.")
+        return
+    
+    # Get target URL from user
     url = get_target_url()
     
-    print("\n🔍 웹 보안 취약점 점검 시작...")
-    print(f"대상 URL: {url}")
-    print(f"점검할 경로 수: {len(vulnerable_paths)}")
+    # Show scan options
+    scan_option = show_scan_options(categories)
+    
+    # Filter paths based on user selection
+    if scan_option == "all":
+        paths_to_scan = vulnerability_paths
+    elif scan_option == "custom":
+        selected_categories = get_custom_categories(categories)
+        paths_to_scan = [path for path in vulnerability_paths if path['category'] in selected_categories]
+    else:
+        paths_to_scan = [path for path in vulnerability_paths if path['category'] == scan_option]
+    
+    print(f"\n🔍 Starting web security vulnerability scan...")
+    print(f"Target URL: {url}")
+    print(f"Selected option: {scan_option}")
+    print(f"Number of paths to scan: {len(paths_to_scan)}")
     print("-" * 50)
     
     vulnerable_count = 0
     start_time = time.time()
     
-    for i, path in enumerate(vulnerable_paths, 1):
-        print(f"[{i}/{len(vulnerable_paths)}] 점검 중: {path}")
-        if check_vulnerability(url, path):
+    for i, path_info in enumerate(paths_to_scan, 1):
+        print(f"[{i}/{len(paths_to_scan)}] Scanning: {path_info['path']} ({path_info['category']})")
+        if check_vulnerability(url, path_info):
             vulnerable_count += 1
-        time.sleep(0.5)  # 서버 부하 방지를 위한 지연
+        time.sleep(0.5)  # Delay to prevent server overload
     
     end_time = time.time()
     duration = end_time - start_time
     
     print("-" * 50)
-    print(f"📊 점검 완료!")
-    print(f"총 점검 시간: {duration:.2f}초")
-    print(f"발견된 취약점: {vulnerable_count}개")
-    print(f"점검된 경로: {len(vulnerable_paths)}개")
+    print(f"📊 Scan completed!")
+    print(f"Total scan time: {duration:.2f} seconds")
+    print(f"Vulnerabilities found: {vulnerable_count}")
+    print(f"Paths scanned: {len(paths_to_scan)}")
     
     if vulnerable_count > 0:
-        print("⚠️  취약점이 발견되었습니다. 즉시 조치가 필요합니다!")
+        print("⚠️  Vulnerabilities found. Immediate action required!")
     else:
-        print("✅ 발견된 취약점이 없습니다.")
+        print("✅ No vulnerabilities found.")
 
 if __name__ == "__main__":
     main()
